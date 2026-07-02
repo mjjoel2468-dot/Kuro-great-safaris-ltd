@@ -1,0 +1,426 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Kuro Great Safaris Ltd - Tailor-Made Itinerary Planner</title>
+
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link href="https://fonts.googleapis.com/css2?family=Syne:wght=700;800&family=Plus+Jakarta+Sans:wght=400;500;600&display=swap" rel="stylesheet" />
+
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script defer src="https://unpkg.com/alpinejs@3.x.x/dist/cdn.min.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/@emailjs/browser@4/dist/email.min.js"></script>
+
+    <script>
+        // ── CONFIG — Replace these values before deploying to Cloudflare ────
+        const EMAILJS_PUBLIC_KEY  = "YOUR_EMAILJS_PUBLIC_KEY";
+        const EMAILJS_SERVICE_ID  = "YOUR_EMAILJS_SERVICE_ID";
+        const EMAILJS_TEMPLATE_ID = "YOUR_EMAILJS_TEMPLATE_ID";
+        const WHATSAPP_NUMBER     = "256700000000"; // Replace with Kuro Great Safaris line
+        // ─────────────────────────────────────────────────────────────────────
+
+        (function() {
+            if (EMAILJS_PUBLIC_KEY !== "YOUR_EMAILJS_PUBLIC_KEY") {
+                emailjs.init(EMAILJS_PUBLIC_KEY);
+            }
+        })();
+    </script>
+
+    <style>
+        [x-cloak] { display: none !important; }
+        body { font-family: 'Plus Jakarta Sans', sans-serif; }
+        h1, h2, h3, h4, .heading { font-family: 'Syne', sans-serif; letter-spacing: -0.01em; }
+        
+        .safari-bg {
+            position: absolute;
+            inset: 0;
+            background-image: url('https://images.unsplash.com/photo-1516426122078-c23e76319801?auto=format&fit=crop&w=1200&q=80');
+            background-size: cover;
+            background-position: center;
+            mix-blend-mode: luminosity;
+            opacity: 0.15;
+        }
+        input[type="date"]::-webkit-calendar-picker-indicator {
+            filter: invert(72%) sepia(17%) saturate(629%) hue-rotate(349deg) brightness(91%) contrast(85%);
+            cursor: pointer;
+        }
+    </style>
+</head>
+<body class="bg-[#090D0A] text-[#E4EAE4] antialiased"
+      x-data="{
+          duration: 5,
+          selectedActivities: [],
+          tier: 'midrange',
+          activeCurrency: 'USD',
+          booking: { name: '', email: '', whatsapp: '', arrivalDate: '', notes: '' },
+          isSubmitted: false,
+          loading: false,
+          errorMessage: '',
+          
+          // Currency Exchange Multipliers relative to USD Base Matrix
+          exchangeRates: {
+              USD: { rate: 1, symbol: '$', suffix: ' USD' },
+              UGX: { rate: 3675, symbol: 'USh ', suffix: ' UGX' },
+              EUR: { rate: 0.92, symbol: '€', suffix: ' EUR' },
+              GBP: { rate: 0.79, symbol: '£', suffix: ' GBP' }
+          },
+
+          // Budget estimation matrix base rates (USD values)
+          baseRates: { luxury: 450, midrange: 250, budget: 150 },
+          activityCosts: {
+              'gorilla': 800, 
+              'chimp': 250,
+              'game_drive': 75,
+              'boat_cruise': 50
+          },
+
+          // Helper method to apply conversion rates and format strings correctly
+          formatConvertedValue(usdAmount) {
+              const current = this.exchangeRates[this.activeCurrency];
+              const convertedValue = Math.round(usdAmount * current.rate);
+              return current.symbol + convertedValue.toLocaleString() + current.suffix;
+          },
+
+          calculateAccommodationTotal() {
+              return this.baseRates[this.tier] * this.duration;
+          },
+
+          calculateActivitiesTotal() {
+              return this.selectedActivities.reduce((sum, act) => sum + (this.activityCosts[act] || 0), 0);
+          },
+
+          calculateEstimate() {
+              return this.calculateAccommodationTotal() + this.calculateActivitiesTotal();
+          },
+
+          toggleActivity(id) {
+              if (this.selectedActivities.includes(id)) {
+                  this.selectedActivities = this.selectedActivities.filter(a => a !== id);
+              } else {
+                  this.selectedActivities.push(id);
+              }
+          },
+
+          async handlePlannerSubmit() {
+              if (!this.booking.name.trim() || !this.booking.whatsapp.trim() || !this.booking.arrivalDate) {
+                  this.errorMessage = 'Name, WhatsApp number, and Estimated Arrival Date are required.';
+                  return;
+              }
+              
+              this.errorMessage = '';
+              this.loading = true;
+
+              const activityLabels = this.selectedActivities.map(a => a.replace('_', ' ').toUpperCase()).join(', ') || 'General Sightseeing';
+              
+              // Calculate explicit text outputs for processing channels
+              const finalBudgetStr = this.formatConvertedValue(this.calculateEstimate());
+              const finalAccomodationStr = this.formatConvertedValue(this.calculateAccommodationTotal());
+              const finalActivitiesStr = this.formatConvertedValue(this.calculateActivitiesTotal());
+
+              const templateParams = {
+                  client_name: this.booking.name.trim(),
+                  client_email: this.booking.email.trim() || 'Not provided',
+                  client_phone: this.booking.whatsapp.trim(),
+                  arrival_date: this.booking.arrivalDate,
+                  duration_days: this.duration,
+                  selected_activities: activityLabels,
+                  accommodation_tier: this.tier.toUpperCase(),
+                  accommodation_cost: finalAccomodationStr,
+                  activities_cost: finalActivitiesStr,
+                  estimated_budget: finalBudgetStr,
+                  custom_notes: this.booking.notes.trim() || 'None'
+              };
+
+              // 1. EmailJS Pipeline
+              try {
+                  if (EMAILJS_SERVICE_ID !== 'YOUR_EMAILJS_SERVICE_ID' && EMAILJS_SERVICE_ID !== '') {
+                      await emailjs.send(EMAILJS_SERVICE_ID, EMAILJS_TEMPLATE_ID, templateParams);
+                  } else {
+                      await new Promise(r => setTimeout(r, 800));
+                  }
+              } catch (err) {
+                  console.error('[Kuro Great Safaris] EmailJS execution failed:', err);
+                  this.errorMessage = 'Submission failed. Please try again or reach out on WhatsApp.';
+                  this.loading = false;
+                  return;
+              }
+
+              // 2. WhatsApp API Integration String
+              const waText = [
+                  '🦁 *New Safari Inquiry - Kuro Great Safaris* 🥂',
+                  '',
+                  '👤 *Name:* ' + this.booking.name.trim(),
+                  '📅 *Est. Arrival:* ' + this.booking.arrivalDate,
+                  '⏱️ *Duration:* ' + this.duration + ' Days',
+                  '🏨 *Tier:* ' + this.tier.toUpperCase() + ' (' + finalAccomodationStr + ')',
+                  '🏹 *Activities:* ' + activityLabels + ' (' + finalActivitiesStr + ')',
+                  '💰 *Total Est. Budget:* ' + finalBudgetStr,
+                  '',
+                  '💬 *Message:* ' + (this.booking.notes.trim() || 'Looking forward to planning!')
+              ].join('\n');
+
+              window.open('https://wa.me/' + WHATSAPP_NUMBER + '?text=' + encodeURIComponent(waText), '_blank');
+
+              this.loading = false;
+              this.isSubmitted = true;
+          }
+      }">
+
+    <nav class="sticky top-0 z-50 bg-[#090D0A]/90 backdrop-blur-md border-b border-b-[#162018]">
+        <div class="max-w-6xl mx-auto px-4 py-4 flex items-center justify-between">
+            <div class="flex items-center gap-3">
+                <div class="h-10 w-10 rounded-full bg-[#D4A373]/10 border border-[#D4A373]/30 flex items-center justify-center flex-shrink-0 text-[#D4A373]">
+                    <svg class="h-5 w-5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+                        <path stroke-linecap="round" stroke-linejoin="round" d="M3 10h18M3 14h18m-9-8v12"/>
+                    </svg>
+                </div>
+                <div>
+                    <span class="heading text-white font-extrabold text-base tracking-wider block leading-tight">KURO GREAT SAFARIS</span>
+                    <span class="text-[#D4A373] text-[9px] font-semibold tracking-[0.25em] uppercase block leading-none">Great Safaris Ltd</span>
+                </div>
+            </div>
+
+            <div class="flex items-center gap-1 bg-[#111A13] border border-[#162018] p-1 rounded-xl">
+                <template x-for="curr in ['USD', 'UGX', 'EUR', 'GBP']">
+                    <button type="button" @click="activeCurrency = curr"
+                            :class="activeCurrency === curr ? 'bg-[#D4A373] text-[#090D0A] font-bold' : 'text-gray-400 hover:text-white'"
+                            class="px-2.5 py-1 rounded-lg text-[10px] uppercase font-mono tracking-wider transition-all"
+                            x-text="curr">
+                    </button>
+                </template>
+            </div>
+        </div>
+    </nav>
+
+    <div class="relative bg-[#111A13] overflow-hidden border-b border-[#162018] py-12 md:py-16">
+        <div class="safari-bg"></div>
+        <div class="absolute inset-0 bg-gradient-to-t from-[#090D0A] via-[#090D0A]/40 to-transparent"></div>
+        
+        <div class="relative max-w-6xl mx-auto px-4 text-center">
+            <span class="text-[#D4A373] text-xs font-bold uppercase tracking-[0.3em] bg-[#D4A373]/10 border border-[#D4A373]/20 px-3 py-1 rounded-full">Bespoke Lead Engine</span>
+            <h1 class="heading text-3xl md:text-5xl font-black text-white mt-4 max-w-3xl mx-auto leading-tight">
+                Design Your Custom African Journey
+            </h1>
+            <p class="text-sm text-gray-400 mt-3 max-w-xl mx-auto leading-relaxed">
+                Configure your stay parameters below. The system estimates your package allocation and passes your file data transparently to our elite safari desk.
+            </p>
+        </div>
+    </div>
+
+    <main class="max-w-6xl mx-auto px-4 py-10">
+        <div class="grid grid-cols-1 lg:grid-cols-3 gap-8">
+            
+            <div class="lg:col-span-2 space-y-6">
+                <div class="bg-[#111A13] border border-[#162018] rounded-2xl p-6">
+                    <div class="flex justify-between items-center mb-4">
+                        <h3 class="heading font-bold text-white text-sm uppercase tracking-wider text-[#D4A373]">1. Select Safari Duration</h3>
+                        <span class="text-xl font-mono font-bold text-white" x-text="duration + ' Days'"></span>
+                    </div>
+                    <input type="range" min="3" max="21" x-model="duration" 
+                           class="w-full accent-[#D4A373] bg-[#090D0A] h-2 rounded-lg cursor-pointer" />
+                    <div class="flex justify-between text-[10px] text-gray-500 mt-2 font-mono">
+                        <span>3 DAYS</span>
+                        <span>10 DAYS</span>
+                        <span>21 DAYS</span>
+                    </div>
+                </div>
+
+                <div class="bg-[#111A13] border border-[#162018] rounded-2xl p-6">
+                    <h3 class="heading font-bold text-white text-sm uppercase tracking-wider text-[#D4A373] mb-4">2. Experience Checklist</h3>
+                    <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                        
+                        <button type="button" @click="toggleActivity('gorilla')"
+                                :class="selectedActivities.includes('gorilla') ? 'border-[#D4A373] ring-1 ring-[#D4A373]' : 'border-[#162018] bg-[#090D0A]'"
+                                class="rounded-xl border overflow-hidden text-left transition-all relative group flex flex-col h-48">
+                            <img src="https://images.unsplash.com/photo-1540555700478-4be289fbecef?auto=format&fit=crop&w=600&q=80" alt="Gorilla Tracking Bwindi" class="w-full h-28 object-cover object-top filter brightness-90 group-hover:scale-105 transition duration-500"/>
+                            <div class="p-3 bg-[#090D0A] flex-grow flex flex-col justify-between">
+                                <div>
+                                    <div class="flex items-center justify-between">
+                                        <p class="text-xs font-bold text-white">Gorilla Trekking</p>
+                                        <div class="h-3 w-3 rounded-full border border-gray-600 flex items-center justify-center" :class="selectedActivities.includes('gorilla') && 'bg-[#D4A373] border-transparent'">
+                                            <span x-show="selectedActivities.includes('gorilla')" class="text-[9px] text-[#090D0A] font-bold">✓</span>
+                                        </div>
+                                    </div>
+                                    <p class="text-[10px] text-gray-400 mt-0.5">Bwindi Impenetrable Forest Primates.</p>
+                                </div>
+                                <p class="text-[11px] font-mono text-[#D4A373] font-medium mt-1" x-text="'+ ' + formatConvertedValue(800)"></p>
+                            </div>
+                        </button>
+
+                        <button type="button" @click="toggleActivity('game_drive')"
+                                :class="selectedActivities.includes('game_drive') ? 'border-[#D4A373] ring-1 ring-[#D4A373]' : 'border-[#162018] bg-[#090D0A]'"
+                                class="rounded-xl border overflow-hidden text-left transition-all relative group flex flex-col h-48">
+                            <img src="https://images.unsplash.com/photo-1516426122078-c23e76319801?auto=format&fit=crop&w=600&q=80" alt="Savannah Game Drive" class="w-full h-28 object-cover filter brightness-90 group-hover:scale-105 transition duration-500"/>
+                            <div class="p-3 bg-[#090D0A] flex-grow flex flex-col justify-between">
+                                <div>
+                                    <div class="flex items-center justify-between">
+                                        <p class="text-xs font-bold text-white">Savannah Game Drives</p>
+                                        <div class="h-3 w-3 rounded-full border border-gray-600 flex items-center justify-center" :class="selectedActivities.includes('game_drive') && 'bg-[#D4A373] border-transparent'">
+                                            <span x-show="selectedActivities.includes('game_drive')" class="text-[9px] text-[#090D0A] font-bold">✓</span>
+                                        </div>
+                                    </div>
+                                    <p class="text-[10px] text-gray-400 mt-0.5">Queen Elizabeth & Murchison Falls Safaris.</p>
+                                </div>
+                                <p class="text-[11px] font-mono text-[#D4A373] font-medium mt-1" x-text="'+ ' + formatConvertedValue(75)"></p>
+                            </div>
+                        </button>
+
+                        <button type="button" @click="toggleActivity('chimp')"
+                                :class="selectedActivities.includes('chimp') ? 'border-[#D4A373] ring-1 ring-[#D4A373]' : 'border-[#162018] bg-[#090D0A]'"
+                                class="rounded-xl border overflow-hidden text-left transition-all relative group flex flex-col h-48">
+                            <img src="https://images.unsplash.com/photo-1456926631375-92c8ce872def?auto=format&fit=crop&w=600&q=80" alt="Chimpanzee Tracking Kibale" class="w-full h-28 object-cover filter brightness-90 group-hover:scale-105 transition duration-500"/>
+                            <div class="p-3 bg-[#090D0A] flex-grow flex flex-col justify-between">
+                                <div>
+                                    <div class="flex items-center justify-between">
+                                        <p class="text-xs font-bold text-white">Chimpanzee Tracking</p>
+                                        <div class="h-3 w-3 rounded-full border border-gray-600 flex items-center justify-center" :class="selectedActivities.includes('chimp') && 'bg-[#D4A373] border-transparent'">
+                                            <span x-show="selectedActivities.includes('chimp')" class="text-[9px] text-[#090D0A] font-bold">✓</span>
+                                        </div>
+                                    </div>
+                                    <p class="text-[10px] text-gray-400 mt-0.5">Kibale Forest Jungle Paths.</p>
+                                </div>
+                                <p class="text-[11px] font-mono text-[#D4A373] font-medium mt-1" x-text="'+ ' + formatConvertedValue(250)"></p>
+                            </div>
+                        </button>
+
+                        <button type="button" @click="toggleActivity('boat_cruise')"
+                                :class="selectedActivities.includes('boat_cruise') ? 'border-[#D4A373] ring-1 ring-[#D4A373]' : 'border-[#162018] bg-[#090D0A]'"
+                                class="rounded-xl border overflow-hidden text-left transition-all relative group flex flex-col h-48">
+                            <img src="https://images.unsplash.com/photo-1601999109332-542b18dbec57?auto=format&fit=crop&w=600&q=80" alt="Kazinga Channel Aquatic Cruise" class="w-full h-28 object-cover filter brightness-90 group-hover:scale-105 transition duration-500"/>
+                            <div class="p-3 bg-[#090D0A] flex-grow flex flex-col justify-between">
+                                <div>
+                                    <div class="flex items-center justify-between">
+                                        <p class="text-xs font-bold text-white">Kazinga Channel Cruise</p>
+                                        <div class="h-3 w-3 rounded-full border border-gray-600 flex items-center justify-center" :class="selectedActivities.includes('boat_cruise') && 'bg-[#D4A373] border-transparent'">
+                                            <span x-show="selectedActivities.includes('boat_cruise')" class="text-[9px] text-[#090D0A] font-bold">✓</span>
+                                        </div>
+                                    </div>
+                                    <p class="text-[10px] text-gray-400 mt-0.5">Aquatic Stream Wildlife Framing.</p>
+                                </div>
+                                <p class="text-[11px] font-mono text-[#D4A373] font-medium mt-1" x-text="'+ ' + formatConvertedValue(50)"></p>
+                            </div>
+                        </button>
+
+                    </div>
+                </div>
+
+                <div class="bg-[#111A13] border border-[#162018] rounded-2xl p-6">
+                    <h3 class="heading font-bold text-white text-sm uppercase tracking-wider text-[#D4A373] mb-4">3. Accommodation Comfort Level</h3>
+                    <div class="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                        <button type="button" @click="tier = 'budget'"
+                                :class="tier === 'budget' ? 'border-[#D4A373] bg-[#D4A373]/5' : 'border-[#162018] bg-[#090D0A]'"
+                                class="p-4 rounded-xl border text-left transition-all">
+                            <p class="text-xs font-bold text-white">Value Adventure</p>
+                            <span class="text-[10px] font-mono text-[#D4A373] mt-1 block" x-text="formatConvertedValue(150) + ' / night'"></span>
+                            <span class="text-[10px] text-gray-400 mt-1 block">Comfortable heritage camps.</span>
+                        </button>
+                        <button type="button" @click="tier = 'midrange'"
+                                :class="tier === 'midrange' ? 'border-[#D4A373] bg-[#D4A373]/5' : 'border-[#162018] bg-[#090D0A]'"
+                                class="p-4 rounded-xl border text-left transition-all">
+                            <p class="text-xs font-bold text-white">Premium Midrange</p>
+                            <span class="text-[10px] font-mono text-[#D4A373] mt-1 block" x-text="formatConvertedValue(250) + ' / night'"></span>
+                            <span class="text-[10px] text-gray-400 mt-1 block">Eco-lodges with dramatic vistas.</span>
+                        </button>
+                        <button type="button" @click="tier = 'luxury'"
+                                :class="tier === 'luxury' ? 'border-[#D4A373] bg-[#D4A373]/5' : 'border-[#162018] bg-[#090D0A]'"
+                                class="p-4 rounded-xl border text-left transition-all">
+                            <p class="text-xs font-bold text-white">Elite Luxury</p>
+                            <span class="text-[10px] font-mono text-[#D4A373] mt-1 block" x-text="formatConvertedValue(450) + ' / night'"></span>
+                            <span class="text-[10px] text-gray-400 mt-1 block">Exclusive luxury safari escapes.</span>
+                        </button>
+                    </div>
+                </div>
+            </div>
+
+            <div class="space-y-6">
+                <div class="bg-[#111A13] border border-[#162018] rounded-2xl p-6 relative overflow-hidden">
+                    <div class="absolute top-0 right-0 bg-[#D4A373]/10 text-[#D4A373] text-[9px] tracking-widest uppercase font-bold px-3 py-1 rounded-bl-lg">
+                        Estimation
+                    </div>
+                    <h3 class="heading text-white font-bold text-base mb-2">Itinerary Matrix Spec</h3>
+                    <p class="text-xs text-gray-400 mb-4">Calculations scale dynamically based on selected variables.</p>
+                    
+                    <div class="border-t border-[#162018] pt-4 space-y-2 text-xs">
+                        <div class="flex justify-between"><span class="text-gray-500">Duration Range</span><span class="text-white font-mono" x-text="duration + ' Days'"></span></div>
+                        <div class="flex justify-between"><span class="text-gray-500">Lodge Profile</span><span class="text-white uppercase font-mono" x-text="tier"></span></div>
+                        
+                        <div class="flex justify-between border-t border-[#162018]/40 pt-2">
+                            <span class="text-gray-400">Lodging Subtotal:</span>
+                            <span class="text-[#D4A373] font-mono font-medium" x-text="formatConvertedValue(calculateAccommodationTotal())"></span>
+                        </div>
+                        <div class="flex justify-between">
+                            <span class="text-gray-400">Experiences Total:</span>
+                            <span class="text-[#D4A373] font-mono font-medium" x-text="formatConvertedValue(calculateActivitiesTotal())"></span>
+                        </div>
+                        
+                        <div class="border-t border-[#162018] pt-3 flex justify-between items-baseline mt-4">
+                            <span class="text-xs text-white font-medium">Estimated Core Total:</span>
+                            <span class="text-2xl font-black text-[#D4A373] font-mono" x-text="formatConvertedValue(calculateEstimate())"></span>
+                        </div>
+                        <p class="text-[9px] text-gray-500 italic mt-1 text-right">*Excludes international flight lines.</p>
+                    </div>
+                </div>
+
+                <div class="bg-[#111A13] border border-[#162018] rounded-2xl p-6">
+                    <h3 class="heading text-white font-bold text-sm uppercase tracking-wider mb-3">Request Custom Quote</h3>
+                    
+                    <form x-show="!isSubmitted" @submit.prevent="handlePlannerSubmit()" class="space-y-3">
+                        <div>
+                            <label for="client_name" class="block text-[10px] font-bold text-gray-400 uppercase tracking-wider mb-1">Your Name</label>
+                            <input type="text" id="client_name" name="client_name" required x-model="booking.name" placeholder="Alex Carter"
+                                   class="w-full bg-[#090D0A] border border-[#162018] rounded-xl p-3 text-xs text-white placeholder-gray-700 focus:outline-none focus:border-[#D4A373]" />
+                        </div>
+
+                        <div>
+                            <label for="client_phone" class="block text-[10px] font-bold text-gray-400 uppercase tracking-wider mb-1">WhatsApp Line</label>
+                            <input type="tel" id="client_phone" name="client_phone" required x-model="booking.whatsapp" placeholder="+44 7123 456789"
+                                   class="w-full bg-[#090D0A] border border-[#162018] rounded-xl p-3 text-xs text-white placeholder-gray-700 focus:outline-none focus:border-[#D4A373]" />
+                        </div>
+
+                        <div>
+                            <label for="arrival_date" class="block text-[10px] font-bold text-gray-400 uppercase tracking-wider mb-1">Estimated Arrival Date</label>
+                            <input type="date" id="arrival_date" name="arrival_date" required x-model="booking.arrivalDate"
+                                   class="w-full bg-[#090D0A] border border-[#162018] rounded-xl p-3 text-xs text-white focus:outline-none focus:border-[#D4A373]" />
+                        </div>
+
+                        <div>
+                            <label for="client_notes" class="block text-[10px] font-bold text-gray-400 uppercase tracking-wider mb-1">Custom Directives (Optional)</label>
+                            <textarea id="client_notes" name="client_notes" x-model="booking.notes" rows="2" placeholder="Dietary adjustments, tracking priorities..."
+                                      class="w-full bg-[#090D0A] border border-[#162018] rounded-xl p-3 text-xs text-white placeholder-gray-700 focus:outline-none focus:border-[#D4A373] resize-none"></textarea>
+                        </div>
+
+                        <p x-show="errorMessage" x-cloak x-text="errorMessage" class="text-xs text-rose-400 bg-rose-500/10 border border-rose-500/20 rounded-lg p-2"></p>
+
+                        <button type="submit" :disabled="loading"
+                                class="w-full bg-[#D4A373] hover:bg-[#bfa065] text-[#090D0A] font-bold py-3 rounded-xl tracking-widest text-[10px] uppercase transition flex items-center justify-center gap-2">
+                            <span x-show="!loading">Initialize Safari Routing</span>
+                            <span x-show="loading" class="flex items-center gap-2" x-cloak>
+                                <svg class="animate-spin h-3.5 w-3.5" viewBox="0 0 24 24" fill="none">
+                                    <circle class="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" stroke-width="4"/>
+                                    <path class="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8v8z"/>
+                                </svg>
+                                Routing Lead File...
+                            </span>
+                        </button>
+                    </form>
+
+                    <div x-show="isSubmitted" class="text-center py-6" x-cloak>
+                        <div class="h-10 w-10 bg-emerald-500/10 border border-emerald-500/30 text-emerald-400 rounded-full flex items-center justify-center mx-auto mb-3">✓</div>
+                        <h4 class="heading text-white font-bold text-sm">Parameters Synced Perfectly</h4>
+                        <p class="text-xs text-gray-400 mt-2 px-2">
+                            Your itinerary parameters have been captured. A dedicated African itinerary specialist is picking up your record via the WhatsApp line link.
+                        </p>
+                        <button @click="isSubmitted = false; booking = { name: '', email: '', whatsapp: '', arrivalDate: '', notes: '' }; selectedActivities = [];"
+                                class="mt-4 text-[10px] uppercase font-bold tracking-widest text-[#D4A373] hover:text-white transition">
+                            Map New Safari File
+                        </button>
+                    </div>
+                </div>
+            </div>
+
+        </div>
+    </main>
+</body>
+</html>
